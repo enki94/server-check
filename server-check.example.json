@@ -1,0 +1,65 @@
+{
+  "interval_secs": 60,
+  "timeout_secs": 10,
+  "notify": true,
+  "show_title": true,
+  "gitlab": {
+    "url": "https://gitlab.example.com",
+    "token": "glpat-xxxxxxxxxxxxxxxxxxxx"
+  },
+  "checks": [
+    {
+      "name": "Homepage",
+      "type": "http",
+      "url": "https://www.example.com/health",
+      "expected_status": [200],
+      "contains": "ok"
+    },
+    {
+      "name": "API (POST)",
+      "type": "http",
+      "url": "https://api.example.com/v1/ping",
+      "method": "POST",
+      "headers": { "Authorization": "Bearer xxx", "Content-Type": "application/json" },
+      "body": "{\"ping\":true}",
+      "expected_status": [200, 204],
+      "interval_secs": 30,
+      "timeout_secs": 5
+    },
+    {
+      "name": "Internal (self-signed)",
+      "type": "http",
+      "url": "https://10.0.0.10:8443/",
+      "insecure": true,
+      "follow_redirects": false
+    },
+    {
+      "name": "PostgreSQL",
+      "type": "tcp",
+      "host": "db.internal",
+      "port": 5432
+    },
+    {
+      "name": "Backend main",
+      "type": "gitlab_pipeline",
+      "project": "team/backend",
+      "ref": "main"
+    },
+    {
+      "name": "Frontend release",
+      "type": "gitlab_pipeline",
+      "project": "team/frontend",
+      "ref": "release",
+      "finished_only": true,
+      "url": "https://other-gitlab.example.com",
+      "token_env": "OTHER_GITLAB_TOKEN"
+    },
+    {
+      "name": "Paused check",
+      "type": "tcp",
+      "enabled": false,
+      "host": "old.example.com",
+      "port": 22
+    }
+  ]
+}

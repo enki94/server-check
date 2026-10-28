@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Server Check</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header>
+    <div class="summary">
+      <span id="overall-dot" class="dot unknown"></span>
+      <strong id="overall-text">Loading…</strong>
+    </div>
+    <nav>
+      <button class="tab active" data-tab="status">Status</button>
+      <button class="tab" data-tab="config">Config</button>
+    </nav>
+    <div class="actions">
+      <button id="btn-check">↻ Check now</button>
+    </div>
+  </header>
+
+  <div id="config-error" class="banner hidden"></div>
+
+  <main>
+    <section id="tab-status" class="panel">
+      <table>
+        <thead>
+          <tr>
+            <th></th>
+            <th>Name</th>
+            <th>Type</th>
+            <th>Target</th>
+            <th>Result</th>
+            <th class="num">Latency</th>
+            <th class="num">Checked</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody id="rows"></tbody>
+      </table>
+      <p id="empty" class="muted hidden">No checks configured. Add some in the Config tab.</p>
+    </section>
+
+    <section id="tab-config" class="panel hidden">
+      <div class="config-bar">
+        <code id="config-path"></code>
+        <span class="spacer"></span>
+        <button id="btn-open-file">Open in editor</button>
+        <button id="btn-revert">Revert</button>
+        <button id="btn-save" class="primary">Save</button>
+      </div>
+      <textarea id="editor" spellcheck="false" autocomplete="off"></textarea>
+      <div id="save-msg" class="muted"></div>
+    </section>
+  </main>
+
+  <script src="main.js"></script>
+</body>
+</html>
