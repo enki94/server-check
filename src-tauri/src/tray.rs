@@ -3,13 +3,19 @@ use crate::config;
 use crate::monitor::{self, CheckView, Snapshot};
 use std::sync::Mutex;
 use tauri::image::Image;
-use tauri::menu::{Menu, MenuBuilder, MenuItem};
+use tauri::menu::{IconMenuItem, Menu, MenuBuilder, MenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Manager, Wry};
 use tauri_plugin_opener::OpenerExt;
 
 const TRAY_ID: &str = "server-check";
 const MAX_MESSAGE_CHARS: usize = 60;
+const TRAY_ICON_PX: u32 = 36;
+/// Menu icons: Windows draws the bitmap at its pixel size, macOS scales it to 18pt.
+#[cfg(windows)]
+const MENU_ICON_PX: u32 = 16;
+#[cfg(not(windows))]
+const MENU_ICON_PX: u32 = 36;
 
 /// Signature of what the tray currently shows. Rebuilding a menu while it is open
 /// closes it on macOS, so we only rebuild when the visible content changes.
@@ -18,7 +24,7 @@ pub struct TrayState(Mutex<String>);
 
 pub fn init(app: &AppHandle) -> tauri::Result<()> {
     TrayIconBuilder::with_id(TRAY_ID)
-        .icon(status_icon(Status::Unknown))
+        .icon(dot_image(Status::Unknown, TRAY_ICON_PX))
         .icon_as_template(false)
         .tooltip("Server Check")
         .on_menu_event(|app, event| on_menu(app, event.id().as_ref()))
@@ -45,11 +51,11 @@ pub fn refresh(app: &AppHandle, snap: &Snapshot) {
     let Some(tray) = app.tray_by_id(TRAY_ID) else {
         return;
     };
-    let header = format!("{} {}/{} up", snap.overall.emoji(), snap.up, snap.total);
-    let lines: Vec<String> = snap.checks.iter().map(check_line).collect();
+    let header = format!("{}/{} up", snap.up, snap.total);
+    let lines: Vec<(Status, String)> = snap.checks.iter().map(check_line).collect();
     let title = (snap.show_title && snap.total > 0).then(|| format!("{}/{}", snap.up, snap.total));
 
-    let signature = format!("{header}\n{:?}\n{title:?}\n{}", snap.config_error, lines.join("\n"));
+    let signature = format!("{:?} {header}\n{:?}\n{title:?}\n{lines:?}", snap.overall, snap.config_error);
     {
         let state = app.state::<TrayState>();
         let mut last = state.0.lock().unwrap_or_else(|e| e.into_inner());
@@ -59,11 +65,11 @@ pub fn refresh(app: &AppHandle, snap: &Snapshot) {
         *last = signature;
     }
 
-    let _ = tray.set_icon(Some(status_icon(snap.overall)));
+    let _ = tray.set_icon(Some(dot_image(snap.overall, TRAY_ICON_PX)));
     let _ = tray.set_icon_as_template(false);
     let _ = tray.set_title(title.as_deref());
     let _ = tray.set_tooltip(Some(format!("Server Check — {}/{} up", snap.up, snap.total)));
-    match build_menu(app, &header, snap.config_error.as_deref(), &lines) {
+    match build_menu(app, (snap.overall, &header), snap.config_error.as_deref(), &lines) {
         Ok(menu) => {
             let _ = tray.set_menu(Some(menu));
         }
@@ -71,13 +77,13 @@ pub fn refresh(app: &AppHandle, snap: &Snapshot) {
     }
 }
 
-fn check_line(c: &CheckView) -> String {
-    let (emoji, message) = match (&c.result, c.enabled) {
-        (_, false) => ("⚪", "disabled".to_string()),
-        (Some(r), true) => (r.status.emoji(), truncate(&r.message, MAX_MESSAGE_CHARS)),
-        (None, true) => ("⚪", "checking…".to_string()),
+fn check_line(c: &CheckView) -> (Status, String) {
+    let (status, message) = match (&c.result, c.enabled) {
+        (_, false) => (Status::Unknown, "disabled".to_string()),
+        (Some(r), true) => (r.status, truncate(&r.message, MAX_MESSAGE_CHARS)),
+        (None, true) => (Status::Unknown, "checking…".to_string()),
     };
-    format!("{emoji} {} — {message}", c.name)
+    (status, format!("{} — {message}", c.name))
 }
 
 fn truncate(s: &str, max: usize) -> String {
@@ -89,19 +95,29 @@ fn truncate(s: &str, max: usize) -> String {
     }
 }
 
-fn build_menu(app: &AppHandle, header: &str, error: Option<&str>, lines: &[String]) -> tauri::Result<Menu<Wry>> {
-    let disabled = |id: &str, text: String| MenuItem::with_id(app, id, text, false, None::<&str>);
+/// Status is shown as a colored dot image rather than emoji: native Windows menus
+/// render emoji in monochrome, which makes 🟢 and 🔴 look the same.
+fn build_menu(
+    app: &AppHandle,
+    (overall, header): (Status, &str),
+    error: Option<&str>,
+    lines: &[(Status, String)],
+) -> tauri::Result<Menu<Wry>> {
+    let dot_item = |id: String, status: Status, text: &str, enabled: bool| {
+        IconMenuItem::with_id(app, id, text, enabled, Some(dot_image(status, MENU_ICON_PX)), None::<&str>)
+    };
 
-    let mut menu = MenuBuilder::new(app).item(&disabled("header", header.to_string())?);
+    let mut menu = MenuBuilder::new(app).item(&dot_item("header".into(), overall, header, false)?);
     if let Some(err) = error {
-        menu = menu.item(&disabled("config_error", format!("⚠️ Config error: {}", truncate(err, MAX_MESSAGE_CHARS)))?);
+        let text = format!("Config error: {}", truncate(err, MAX_MESSAGE_CHARS));
+        menu = menu.item(&dot_item("config_error".into(), Status::Warn, &text, false)?);
     }
     menu = menu.separator();
     if lines.is_empty() {
-        menu = menu.item(&disabled("empty", "No checks configured".to_string())?);
+        menu = menu.item(&MenuItem::with_id(app, "empty", "No checks configured", false, None::<&str>)?);
     }
-    for (i, line) in lines.iter().enumerate() {
-        menu = menu.text(format!("check:{i}"), line);
+    for (i, (status, line)) in lines.iter().enumerate() {
+        menu = menu.item(&dot_item(format!("check:{i}"), *status, line, true)?);
     }
     menu.separator()
         .text("check_now", "Check Now")
@@ -144,9 +160,8 @@ fn on_menu(app: &AppHandle, id: &str) {
     }
 }
 
-/// A filled, anti-aliased status dot.
-fn status_icon(status: Status) -> Image<'static> {
-    const SIZE: u32 = 36;
+/// A filled, anti-aliased status dot on a transparent `size`×`size` canvas.
+fn dot_image(status: Status, size: u32) -> Image<'static> {
     let (r, g, b) = match status {
         Status::Up => (0x22, 0xc5, 0x5e),
         Status::Down => (0xef, 0x44, 0x44),
@@ -154,18 +169,18 @@ fn status_icon(status: Status) -> Image<'static> {
         Status::Pending => (0x3b, 0x82, 0xf6),
         Status::Unknown => (0x9c, 0xa3, 0xaf),
     };
-    let center = (SIZE as f32 - 1.0) / 2.0;
-    let radius = SIZE as f32 * 0.3;
-    let mut rgba = vec![0u8; (SIZE * SIZE * 4) as usize];
-    for y in 0..SIZE {
-        for x in 0..SIZE {
+    let center = (size as f32 - 1.0) / 2.0;
+    let radius = size as f32 * 0.3;
+    let mut rgba = vec![0u8; (size * size * 4) as usize];
+    for y in 0..size {
+        for x in 0..size {
             let d = ((x as f32 - center).powi(2) + (y as f32 - center).powi(2)).sqrt();
             let alpha = (radius + 0.5 - d).clamp(0.0, 1.0);
             if alpha > 0.0 {
-                let i = ((y * SIZE + x) * 4) as usize;
+                let i = ((y * size + x) * 4) as usize;
                 rgba[i..i + 4].copy_from_slice(&[r, g, b, (alpha * 255.0) as u8]);
             }
         }
     }
-    Image::new_owned(rgba, SIZE, SIZE)
+    Image::new_owned(rgba, size, size)
 }
