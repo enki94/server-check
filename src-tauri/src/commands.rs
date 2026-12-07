@@ -1,3 +1,4 @@
+use crate::activity::ActivitySnapshot;
 use crate::config;
 use crate::monitor::{self, Snapshot};
 use crate::tray;
@@ -41,4 +42,19 @@ pub fn open_config_file(app: AppHandle) -> Result<(), String> {
 #[tauri::command]
 pub fn open_link(app: AppHandle, url: String) -> Result<(), String> {
     app.opener().open_url(url, None::<&str>).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn get_activity(app: AppHandle) -> ActivitySnapshot {
+    monitor::lock(&app).activity_snapshot()
+}
+
+#[tauri::command]
+pub fn refresh_activity(app: AppHandle) {
+    monitor::trigger_activity(&app);
+}
+
+#[tauri::command]
+pub fn mark_activity_read(app: AppHandle) {
+    monitor::mark_activity_read(&app);
 }

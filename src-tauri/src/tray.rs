@@ -5,7 +5,7 @@ use std::sync::Mutex;
 use tauri::image::Image;
 use tauri::menu::{IconMenuItem, Menu, MenuBuilder, MenuItem};
 use tauri::tray::TrayIconBuilder;
-use tauri::{AppHandle, Manager, Wry};
+use tauri::{AppHandle, Emitter, Manager, Wry};
 use tauri_plugin_opener::OpenerExt;
 
 const TRAY_ID: &str = "server-check";
@@ -41,6 +41,11 @@ pub fn show_dashboard(app: &AppHandle) {
     }
 }
 
+pub fn show_dashboard_tab(app: &AppHandle, tab: &str) {
+    show_dashboard(app);
+    let _ = app.emit(monitor::NAVIGATE_TAB_EVENT, tab);
+}
+
 pub fn open_config_file(app: &AppHandle) -> Result<(), String> {
     app.opener()
         .open_path(config::path().to_string_lossy(), None::<&str>)
@@ -55,7 +60,10 @@ pub fn refresh(app: &AppHandle, snap: &Snapshot) {
     let lines: Vec<(Status, String)> = snap.checks.iter().map(check_line).collect();
     let title = (snap.show_title && snap.total > 0).then(|| format!("{}/{}", snap.up, snap.total));
 
-    let signature = format!("{:?} {header}\n{:?}\n{title:?}\n{lines:?}", snap.overall, snap.config_error);
+    let signature = format!(
+        "{:?} {header}\n{:?}\n{title:?}\n{}\n{lines:?}",
+        snap.overall, snap.config_error, snap.activity_unread
+    );
     {
         let state = app.state::<TrayState>();
         let mut last = state.0.lock().unwrap_or_else(|e| e.into_inner());
@@ -69,7 +77,13 @@ pub fn refresh(app: &AppHandle, snap: &Snapshot) {
     let _ = tray.set_icon_as_template(false);
     let _ = tray.set_title(title.as_deref());
     let _ = tray.set_tooltip(Some(format!("Server Check — {}/{} up", snap.up, snap.total)));
-    match build_menu(app, (snap.overall, &header), snap.config_error.as_deref(), &lines) {
+    match build_menu(
+        app,
+        (snap.overall, &header),
+        snap.config_error.as_deref(),
+        &lines,
+        snap.activity_unread,
+    ) {
         Ok(menu) => {
             let _ = tray.set_menu(Some(menu));
         }
@@ -102,6 +116,7 @@ fn build_menu(
     (overall, header): (Status, &str),
     error: Option<&str>,
     lines: &[(Status, String)],
+    activity_unread: usize,
 ) -> tauri::Result<Menu<Wry>> {
     let dot_item = |id: String, status: Status, text: &str, enabled: bool| {
         IconMenuItem::with_id(app, id, text, enabled, Some(dot_image(status, MENU_ICON_PX)), None::<&str>)
@@ -119,9 +134,15 @@ fn build_menu(
     for (i, (status, line)) in lines.iter().enumerate() {
         menu = menu.item(&dot_item(format!("check:{i}"), *status, line, true)?);
     }
+    let activity_label = if activity_unread > 0 {
+        format!("GitLab Activity ({activity_unread})…")
+    } else {
+        "GitLab Activity…".into()
+    };
     menu.separator()
         .text("check_now", "Check Now")
         .text("dashboard", "Open Dashboard…")
+        .text("activity", activity_label)
         .text("edit_config", "Edit ~/.server-check.json…")
         .text("reload", "Reload Config")
         .separator()
@@ -133,6 +154,7 @@ fn on_menu(app: &AppHandle, id: &str) {
     match id {
         "check_now" => monitor::trigger(app, None),
         "dashboard" => show_dashboard(app),
+        "activity" => show_dashboard_tab(app, "activity"),
         "edit_config" => {
             if let Err(e) = open_config_file(app) {
                 eprintln!("failed to open config: {e}");

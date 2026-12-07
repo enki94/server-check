@@ -24,6 +24,9 @@ fn main() {
             commands::save_config,
             commands::open_config_file,
             commands::open_link,
+            commands::get_activity,
+            commands::refresh_activity,
+            commands::mark_activity_read,
         ])
         .setup(|app| {
             // Menu bar only: no Dock icon.
