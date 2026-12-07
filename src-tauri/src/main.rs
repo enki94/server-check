@@ -14,6 +14,10 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            None,
+        ))
         .manage(Mutex::new(monitor::Monitor::default()))
         .manage(tray::TrayState::default())
         .invoke_handler(tauri::generate_handler![

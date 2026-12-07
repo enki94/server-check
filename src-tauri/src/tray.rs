@@ -3,9 +3,10 @@ use crate::config;
 use crate::monitor::{self, CheckView, Snapshot};
 use std::sync::Mutex;
 use tauri::image::Image;
-use tauri::menu::{IconMenuItem, Menu, MenuBuilder, MenuItem};
+use tauri::menu::{CheckMenuItem, IconMenuItem, Menu, MenuBuilder, MenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Emitter, Manager, Wry};
+use tauri_plugin_autostart::ManagerExt as AutostartExt;
 use tauri_plugin_opener::OpenerExt;
 
 const TRAY_ID: &str = "server-check";
@@ -60,8 +61,9 @@ pub fn refresh(app: &AppHandle, snap: &Snapshot) {
     let lines: Vec<(Status, String)> = snap.checks.iter().map(check_line).collect();
     let title = (snap.show_title && snap.total > 0).then(|| format!("{}/{}", snap.up, snap.total));
 
+    let autostart = app.autolaunch().is_enabled().unwrap_or(false);
     let signature = format!(
-        "{:?} {header}\n{:?}\n{title:?}\n{}\n{lines:?}",
+        "{:?} {header}\n{:?}\n{title:?}\n{}\n{autostart}\n{lines:?}",
         snap.overall, snap.config_error, snap.activity_unread
     );
     {
@@ -83,6 +85,7 @@ pub fn refresh(app: &AppHandle, snap: &Snapshot) {
         snap.config_error.as_deref(),
         &lines,
         snap.activity_unread,
+        autostart,
     ) {
         Ok(menu) => {
             let _ = tray.set_menu(Some(menu));
@@ -117,6 +120,7 @@ fn build_menu(
     error: Option<&str>,
     lines: &[(Status, String)],
     activity_unread: usize,
+    autostart: bool,
 ) -> tauri::Result<Menu<Wry>> {
     let dot_item = |id: String, status: Status, text: &str, enabled: bool| {
         IconMenuItem::with_id(app, id, text, enabled, Some(dot_image(status, MENU_ICON_PX)), None::<&str>)
@@ -139,12 +143,22 @@ fn build_menu(
     } else {
         "GitLab Activity…".into()
     };
+    let autostart_item = CheckMenuItem::with_id(
+        app,
+        "autostart",
+        "Launch at Startup",
+        true,
+        autostart,
+        None::<&str>,
+    )?;
     menu.separator()
         .text("check_now", "Check Now")
         .text("dashboard", "Open Dashboard…")
         .text("activity", activity_label)
         .text("edit_config", "Edit ~/.server-check.json…")
         .text("reload", "Reload Config")
+        .separator()
+        .item(&autostart_item)
         .separator()
         .text("quit", "Quit Server Check")
         .build()
@@ -162,6 +176,18 @@ fn on_menu(app: &AppHandle, id: &str) {
         }
         "reload" => {
             let _ = monitor::reload(app);
+        }
+        "autostart" => {
+            let manager = app.autolaunch();
+            let res = if manager.is_enabled().unwrap_or(false) {
+                manager.disable()
+            } else {
+                manager.enable()
+            };
+            if let Err(e) = res {
+                eprintln!("failed to toggle autostart: {e}");
+            }
+            monitor::publish(app);
         }
         "quit" => app.exit(0),
         other => {

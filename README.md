@@ -11,7 +11,7 @@ macOS 메뉴바 / Windows 트레이에 상주하면서 서버 상태를 주기�
 
 - **메뉴바/트레이 아이콘**: 전체 상태 색상(🟢 정상 · 🟡 경고 · 🔴 장애 · ⚪ 미확인), macOS에서는 아이콘 옆에 `3/4` 같은 정상 개수 표시
 - **트레이 메뉴**: 각 체크의 상태와 메시지. 항목을 클릭하면 해당 URL이나 GitLab 파이프라인 페이지가 열립니다.
-  `Check Now`, `Open Dashboard…`, `GitLab Activity…`, `Edit ~/.server-check.json…`, `Reload Config`, `Quit`
+  `Check Now`, `Open Dashboard…`, `GitLab Activity…`, `Edit ~/.server-check.json…`, `Reload Config`, `Launch at Startup`, `Quit`
 - **대시보드 창**: 상태 표(`Status`), GitLab 프로젝트 활동 피드(`Activity`, 새 항목 알림 및 브라우저 바로가기), 설정 JSON 편집기(`Config`, 저장 전 검증, ⌘S 저장)
 - 상태가 바뀌면(정상 → 장애, 장애 → 복구 등) 시스템 알림
 
