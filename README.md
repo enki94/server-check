@@ -11,8 +11,8 @@ macOS 메뉴바 / Windows 트레이에 상주하면서 서버 상태를 주기�
 
 - **메뉴바/트레이 아이콘**: 전체 상태 색상(🟢 정상 · 🟡 경고 · 🔴 장애 · ⚪ 미확인), macOS에서는 아이콘 옆에 `3/4` 같은 정상 개수 표시
 - **트레이 메뉴**: 각 체크의 상태와 메시지. 항목을 클릭하면 해당 URL이나 GitLab 파이프라인 페이지가 열립니다.
-  `Check Now`, `Open Dashboard…`, `Edit ~/.server-check.json…`, `Reload Config`, `Quit`
-- **대시보드 창**: 상태 표(지연 시간, 마지막 확인 시각, 개별 재검사)와 설정 JSON 편집기(저장 전 검증, ⌘S 저장)
+  `Check Now`, `Open Dashboard…`, `GitLab Activity…`, `Edit ~/.server-check.json…`, `Reload Config`, `Quit`
+- **대시보드 창**: 상태 표(`Status`), GitLab 프로젝트 활동 피드(`Activity`, 새 항목 알림 및 브라우저 바로가기), 설정 JSON 편집기(`Config`, 저장 전 검증, ⌘S 저장)
 - 상태가 바뀌면(정상 → 장애, 장애 → 복구 등) 시스템 알림
 
 창을 닫아도 앱은 트레이에 남아 있고, macOS에서는 Dock 아이콘 없이 메뉴바에만 표시됩니다.
@@ -73,6 +73,7 @@ git tag v0.1.0 && git push origin v0.1.0
 | `show_title` | `true` | macOS 메뉴바 아이콘 옆에 `정상/전체` 표시 |
 | `gitlab.url` | `https://gitlab.com` | GitLab 체크의 기본 서버 |
 | `gitlab.token` / `gitlab.token_env` | – | 기본 Personal/Project Access Token(`read_api`), 또는 토큰을 담은 환경변수 이름 |
+| `gitlab.activity` | (자동) | GitLab 프로젝트 활동 Atom 피드(`/dashboard/projects.atom`) 설정 (`enabled`, `interval_secs`, `notify`, `url`, `insecure`). 생략 시 `gitlab.url`과 `gitlab.token`이 모두 있으면 자동 활성화 |
 | `checks` | `[]` | 체크 목록 |
 
 ### 모든 체크 공통

@@ -14,6 +14,7 @@
     </div>
     <nav>
       <button class="tab active" data-tab="status">Status</button>
+      <button class="tab" data-tab="activity">Activity <span id="activity-badge" class="badge hidden"></span></button>
       <button class="tab" data-tab="config">Config</button>
     </nav>
     <div class="actions">
@@ -41,6 +42,18 @@
         <tbody id="rows"></tbody>
       </table>
       <p id="empty" class="muted hidden">No checks configured. Add some in the Config tab.</p>
+    </section>
+
+    <section id="tab-activity" class="panel hidden">
+      <div class="activity-bar">
+        <code id="activity-url" class="muted"></code>
+        <span class="spacer"></span>
+        <span id="activity-checked" class="muted num" data-checked=""></span>
+        <button id="btn-refresh-activity">↻ Refresh</button>
+      </div>
+      <div id="activity-error" class="banner hidden"></div>
+      <div id="activity-list" class="activity-list"></div>
+      <p id="activity-empty" class="muted hidden"></p>
     </section>
 
     <section id="tab-config" class="panel hidden">

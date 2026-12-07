@@ -129,3 +129,66 @@ a:hover { text-decoration: underline; }
 }
 #save-msg { min-height: 20px; margin-top: 6px; }
 #save-msg.error { color: var(--error-fg); }
+
+.badge {
+  display: inline-block;
+  min-width: 16px;
+  padding: 0 5px;
+  margin-left: 4px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 16px;
+  text-align: center;
+}
+
+.activity-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+#activity-url {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 460px;
+}
+.activity-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.activity-item {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+}
+.activity-item:hover { background: var(--row-hover); }
+.activity-item.is-new { border-left: 3px solid var(--accent); }
+.activity-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.activity-title {
+  font-weight: 500;
+  word-break: break-word;
+}
+.activity-summary {
+  margin-top: 4px;
+  color: var(--fg);
+  opacity: 0.88;
+  word-break: break-word;
+}
+.activity-meta {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--muted);
+}

@@ -5,7 +5,12 @@
   "show_title": true,
   "gitlab": {
     "url": "https://gitlab.example.com",
-    "token": "glpat-xxxxxxxxxxxxxxxxxxxx"
+    "token": "glpat-xxxxxxxxxxxxxxxxxxxx",
+    "activity": {
+      "enabled": true,
+      "interval_secs": 60,
+      "notify": true
+    }
   },
   "checks": [
     {
