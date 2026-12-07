@@ -41,6 +41,10 @@ pub fn open_config_file(app: AppHandle) -> Result<(), String> {
 
 #[tauri::command]
 pub fn open_link(app: AppHandle, url: String) -> Result<(), String> {
+    let lower = url.trim().to_ascii_lowercase();
+    if !(lower.starts_with("http://") || lower.starts_with("https://")) {
+        return Err("only http:// and https:// links are allowed".into());
+    }
     app.opener().open_url(url, None::<&str>).map_err(|e| e.to_string())
 }
 

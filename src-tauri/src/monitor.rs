@@ -254,9 +254,10 @@ pub fn start(app: AppHandle) {
                 let activity_job = if m.activity.is_due(now) {
                     m.activity.feed_url.clone().map(|url| {
                         m.activity.running = true;
+                        let token = activity::token_for_url(&m.config.gitlab, &url);
                         (
                             url,
-                            m.config.gitlab.resolved_token(),
+                            token,
                             Duration::from_secs(m.config.timeout_secs.max(1)),
                             m.config.gitlab.activity.insecure,
                         )

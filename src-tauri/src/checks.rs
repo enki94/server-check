@@ -108,7 +108,7 @@ fn client(timeout: Duration, insecure: bool, follow_redirects: bool) -> reqwest:
 }
 
 /// reqwest's top-level messages are vague ("error sending request"); include the causes.
-fn describe(e: reqwest::Error) -> String {
+pub(crate) fn describe(e: reqwest::Error) -> String {
     if e.is_timeout() {
         return "timed out".into();
     }

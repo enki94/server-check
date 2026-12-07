@@ -1,4 +1,5 @@
-use crate::config::Config;
+use crate::checks;
+use crate::config::{Config, GitlabDefaults};
 use serde::Serialize;
 use std::collections::HashSet;
 use std::time::{Duration, Instant};
@@ -68,6 +69,11 @@ impl ActivityState {
         self.running = false;
 
         if !enabled {
+            self.items.clear();
+            self.seen_ids.clear();
+            self.unread_ids.clear();
+            self.initialized = false;
+            self.last_checked_at = None;
             self.error = None;
             return;
         }
@@ -152,7 +158,7 @@ impl ActivityState {
     pub fn snapshot(&self) -> ActivitySnapshot {
         ActivitySnapshot {
             enabled: self.enabled,
-            feed_url: self.feed_url.clone(),
+            feed_url: self.feed_url.as_deref().map(redact_url),
             running: self.running,
             unread: self.unread_ids.len(),
             last_checked_at: self.last_checked_at,
@@ -182,7 +188,7 @@ pub fn parse_atom(xml: &str) -> Result<Vec<ActivityItem>, String> {
             .find(|n| n.is_element() && n.tag_name().name() == "link")
             .and_then(|n| n.attribute("href"))
             .map(str::trim)
-            .filter(|s| !s.is_empty())
+            .filter(|s| is_http_url(s))
             .map(str::to_string);
         let author = entry
             .children()
@@ -266,31 +272,105 @@ pub fn format_notification(new_items: &[ActivityItem]) -> Option<(String, String
     }
 }
 
+pub fn token_for_url(gitlab: &GitlabDefaults, feed_url: &str) -> Option<String> {
+    if feed_url.contains("feed_token=") {
+        return None;
+    }
+    let token = gitlab.resolved_token()?;
+    if let Some(base) = gitlab.url.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        if !same_origin(base, feed_url) {
+            return None;
+        }
+    }
+    Some(token)
+}
+
+fn is_http_url(url: &str) -> bool {
+    let lower = url.to_ascii_lowercase();
+    lower.starts_with("http://") || lower.starts_with("https://")
+}
+
+fn origin_of(url: &str) -> Option<(String, String, u16)> {
+    let parsed = reqwest::Url::parse(url).ok()?;
+    let host = parsed.host_str()?.to_ascii_lowercase();
+    let port = parsed.port_or_known_default()?;
+    Some((parsed.scheme().to_ascii_lowercase(), host, port))
+}
+
+fn same_origin(a: &str, b: &str) -> bool {
+    match (origin_of(a), origin_of(b)) {
+        (Some(oa), Some(ob)) => oa == ob,
+        _ => false,
+    }
+}
+
+fn redact_url(url: &str) -> String {
+    let Ok(mut parsed) = reqwest::Url::parse(url) else {
+        return url.to_string();
+    };
+    let pairs: Vec<(String, String)> = parsed
+        .query_pairs()
+        .map(|(k, v)| {
+            let lower = k.to_ascii_lowercase();
+            if lower == "feed_token" || lower == "private_token" {
+                (k.into_owned(), "***".into())
+            } else {
+                (k.into_owned(), v.into_owned())
+            }
+        })
+        .collect();
+    if pairs.is_empty() {
+        return url.to_string();
+    }
+    {
+        let mut qp = parsed.query_pairs_mut();
+        qp.clear();
+        for (k, v) in pairs {
+            qp.append_pair(&k, &v);
+        }
+    }
+    parsed.to_string()
+}
+
 pub async fn fetch(
     url: &str,
     token: Option<&str>,
     timeout: Duration,
     insecure: bool,
 ) -> Result<Vec<ActivityItem>, String> {
+    let has_token = token.is_some_and(|t| !t.is_empty()) && !url.contains("feed_token=");
+    let initial_origin = origin_of(url);
+    let redirect = if has_token {
+        reqwest::redirect::Policy::custom(move |attempt| {
+            if attempt.previous().len() >= 10 {
+                return attempt.error("too many redirects");
+            }
+            let next_origin = origin_of(attempt.url().as_str());
+            if next_origin != initial_origin {
+                return attempt.error("refused cross-origin redirect with token");
+            }
+            attempt.follow()
+        })
+    } else {
+        reqwest::redirect::Policy::limited(10)
+    };
+
     let client = reqwest::Client::builder()
         .timeout(timeout)
         .danger_accept_invalid_certs(insecure)
-        .redirect(reqwest::redirect::Policy::limited(10))
+        .redirect(redirect)
         .user_agent(USER_AGENT)
         .build()
-        .map_err(|e| e.to_string())?;
+        .map_err(checks::describe)?;
 
     let mut req = client.get(url);
-    if let Some(t) = token.filter(|t| !t.is_empty()) {
-        if !url.contains("feed_token=") {
+    if has_token {
+        if let Some(t) = token {
             req = req.header("PRIVATE-TOKEN", t);
         }
     }
 
-    let resp = req
-        .send()
-        .await
-        .map_err(|e| e.without_url().to_string())?;
+    let resp = req.send().await.map_err(checks::describe)?;
     let code = resp.status();
     if !code.is_success() {
         let hint = match code.as_u16() {
@@ -300,10 +380,7 @@ pub async fn fetch(
         };
         return Err(format!("HTTP {code}{hint}"));
     }
-    let body = resp
-        .text()
-        .await
-        .map_err(|e| e.without_url().to_string())?;
+    let body = resp.text().await.map_err(checks::describe)?;
     parse_atom(&body)
 }
 
@@ -492,6 +569,95 @@ mod tests {
                 "GitLab Activity (+3)".into(),
                 "김양희 pushed to main 외 2건".into()
             ))
+        );
+    }
+
+    #[test]
+    fn rejects_non_http_entry_links() {
+        let xml = r#"<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <entry>
+    <id>1</id>
+    <title>Bad link</title>
+    <link href="file:///etc/passwd"/>
+  </entry>
+  <entry>
+    <id>2</id>
+    <title>Good link</title>
+    <link href="https://gitlab.example.com/a/b"/>
+  </entry>
+</feed>"#;
+        let items = parse_atom(xml).unwrap();
+        assert_eq!(items[0].link, None);
+        assert_eq!(
+            items[1].link.as_deref(),
+            Some("https://gitlab.example.com/a/b")
+        );
+    }
+
+    #[test]
+    fn disabling_activity_clears_state_and_resets_baseline() {
+        let mut state = ActivityState::default();
+        let interval = Duration::from_secs(60);
+
+        let on =
+            config::parse(r#"{"gitlab":{"url":"http://127.0.0.1:5000","token":"t1"}}"#).unwrap();
+        state.configure(&on);
+        state.apply_fetch(vec![item("1", "first", "")], 1000, interval);
+        state.apply_fetch(
+            vec![item("2", "second", ""), item("1", "first", "")],
+            2000,
+            interval,
+        );
+        assert_eq!(state.snapshot().unread, 1);
+
+        // Disable while changing URL.
+        let off = config::parse(
+            r#"{"gitlab":{"url":"http://127.0.0.1:6000","token":"t1","activity":{"enabled":false}}}"#,
+        )
+        .unwrap();
+        state.configure(&off);
+        let snap = state.snapshot();
+        assert!(!snap.enabled);
+        assert_eq!(snap.unread, 0);
+        assert!(snap.items.is_empty());
+
+        // Re-enable on the new URL: first fetch must not notify.
+        let re_on =
+            config::parse(r#"{"gitlab":{"url":"http://127.0.0.1:6000","token":"t1"}}"#).unwrap();
+        state.configure(&re_on);
+        let fresh = state.apply_fetch(vec![item("99", "new server", "")], 3000, interval);
+        assert!(fresh.is_empty());
+        assert_eq!(state.snapshot().unread, 0);
+    }
+
+    #[test]
+    fn redacts_secret_tokens_in_snapshot_feed_url() {
+        let mut state = ActivityState::default();
+        let cfg = config::parse(
+            r#"{"gitlab":{"activity":{"url":"http://127.0.0.1:5000/dashboard/projects.atom?feed_token=glft-secret&limit=10"}}}"#,
+        )
+        .unwrap();
+        state.configure(&cfg);
+        let shown = state.snapshot().feed_url.unwrap();
+        assert!(!shown.contains("glft-secret"));
+        assert!(shown.contains("feed_token=***"));
+        assert!(shown.contains("limit=10"));
+    }
+
+    #[test]
+    fn token_is_only_sent_to_same_origin_as_gitlab_url() {
+        let cfg = config::parse(
+            r#"{"gitlab":{"url":"http://127.0.0.1:5000","token":"glpat-secret","activity":{"url":"https://other.example.com/feed.atom"}}}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            token_for_url(&cfg.gitlab, "https://other.example.com/feed.atom"),
+            None
+        );
+        assert_eq!(
+            token_for_url(&cfg.gitlab, "http://127.0.0.1:5000/dashboard/projects.atom").as_deref(),
+            Some("glpat-secret")
         );
     }
 }
