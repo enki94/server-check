@@ -74,6 +74,45 @@ pub struct GitlabDefaults {
     pub url: Option<String>,
     pub token: Option<String>,
     pub token_env: Option<String>,
+    #[serde(default)]
+    pub activity: GitlabActivityConfig,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+pub struct GitlabActivityConfig {
+    pub enabled: Option<bool>,
+    pub interval_secs: Option<u64>,
+    pub notify: Option<bool>,
+    pub url: Option<String>,
+    #[serde(default)]
+    pub insecure: bool,
+}
+
+impl GitlabDefaults {
+    pub fn resolved_token(&self) -> Option<String> {
+        resolve_token(&self.token, &self.token_env)
+    }
+
+    pub fn activity_url(&self) -> Option<String> {
+        if let Some(u) = self.activity.url.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            return Some(u.to_string());
+        }
+        let base = self.url.as_deref().map(str::trim).filter(|s| !s.is_empty())?;
+        Some(format!("{}/dashboard/projects.atom", base.trim_end_matches('/')))
+    }
+
+    pub fn activity_enabled(&self) -> bool {
+        if let Some(enabled) = self.activity.enabled {
+            return enabled && self.activity_url().is_some();
+        }
+        let has_custom_url = self
+            .activity
+            .url
+            .as_deref()
+            .map(str::trim)
+            .is_some_and(|s| !s.is_empty());
+        has_custom_url || (self.activity_url().is_some() && self.resolved_token().is_some())
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -211,6 +250,11 @@ pub fn mtime(path: &Path) -> Option<SystemTime> {
 
 pub fn parse(text: &str) -> Result<Config, String> {
     let cfg: Config = serde_json::from_str(text).map_err(|e| e.to_string())?;
+    if let Some(u) = cfg.gitlab.activity.url.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        if !(u.starts_with("http://") || u.starts_with("https://")) {
+            return Err("gitlab.activity.url must start with http:// or https://".into());
+        }
+    }
     let mut names = HashSet::new();
     for c in &cfg.checks {
         if c.name.trim().is_empty() {
@@ -274,5 +318,38 @@ mod tests {
         assert!(parse(dup).unwrap_err().contains("duplicate"));
         let bad = r#"{"checks":[{"name":"a","type":"ftp"}]}"#;
         assert!(parse(bad).is_err());
+    }
+
+    #[test]
+    fn gitlab_activity_defaults_and_overrides() {
+        let cfg = parse(DEFAULT_CONFIG).unwrap();
+        assert!(!cfg.gitlab.activity_enabled());
+
+        let auto =
+            parse(r#"{"gitlab":{"url":"http://127.0.0.1:5000/","token":"glpat-abc"}}"#).unwrap();
+        assert!(auto.gitlab.activity_enabled());
+        assert_eq!(
+            auto.gitlab.activity_url().as_deref(),
+            Some("http://127.0.0.1:5000/dashboard/projects.atom")
+        );
+
+        let off = parse(
+            r#"{"gitlab":{"url":"http://127.0.0.1:5000","token":"glpat-abc","activity":{"enabled":false}}}"#,
+        )
+        .unwrap();
+        assert!(!off.gitlab.activity_enabled());
+
+        let custom = parse(
+            r#"{"gitlab":{"activity":{"url":"http://127.0.0.1:5000/custom.atom"}}}"#,
+        )
+        .unwrap();
+        assert!(custom.gitlab.activity_enabled());
+        assert_eq!(
+            custom.gitlab.activity_url().as_deref(),
+            Some("http://127.0.0.1:5000/custom.atom")
+        );
+
+        let bad = parse(r#"{"gitlab":{"activity":{"url":"ftp://example.com/feed.atom"}}}"#);
+        assert!(bad.is_err());
     }
 }
