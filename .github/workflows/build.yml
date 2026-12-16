@@ -18,11 +18,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: macOS (universal)
-            os: macos-latest
-            args: --target universal-apple-darwin
-            bundle_dir: src-tauri/target/universal-apple-darwin/release/bundle
-            artifacts: dmg/*.dmg
+          # - name: macOS (universal)
+          #   os: macos-latest
+          #   args: --target universal-apple-darwin
+          #   bundle_dir: src-tauri/target/universal-apple-darwin/release/bundle
+          #   artifacts: dmg/*.dmg
           - name: Windows
             os: windows-latest
             args: ""
