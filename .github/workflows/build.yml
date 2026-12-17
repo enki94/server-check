@@ -25,9 +25,9 @@ jobs:
           #   artifacts: dmg/*.dmg
           - name: Windows
             os: windows-latest
-            args: ""
+            args: --bundles nsis
             bundle_dir: src-tauri/target/release/bundle
-            artifacts: msi/*.msi nsis/*.exe
+            artifacts: nsis/*.exe
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5
